@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<!-- ============================================================
+     CALCULATOR WITH VOICE INPUT & SPEECH OUTPUT
+     - Say things like "six plus five", "what is 10 times 3"
+     - The calculator speaks the result back to you
+     - Works in Chrome / Edge (Web Speech API)
+     ============================================================ -->
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voice Calculator</title>
+
+  <!-- ===================== GOOGLE FONTS ===================== -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Inter:wght@300;400;600&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- ========================================================
+       CSS — ALL STYLES
+       ======================================================== -->
+  <style>
+    /* ── Reset ── */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    /* ── Page ── */
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      background: #0f0f0f;
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* ── Calculator shell ── */
+    .calculator {
+      width: 320px;
+      background: #1a1a1a;
+      border-radius: 24px;
+      overflow: hidden;
+      box-shadow:
+        0 32px 64px rgba(0, 0, 0, 0.6),
+        0 0 0 1px rgba(255, 255, 255, 0.06);
+    }
+
+    /* ── Display ── */
+    .display {
+      padding: 28px 24px 20px;
+      background: #111;
+      min-height: 130px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: flex-end;
+      gap: 6px;
+    }
+
+    .expression {
+      font-family: 'DM Mono', monospace;
+      font-size: 13px;
+      color: #555;
+      min-height: 18px;
+      letter-spacing: 0.04em;
+      text-align: right;
+      word-break: break-all;
+    }
+
+    .result {
+      font-family: 'DM Mono', monospace;
+      font-size: 42px;
+      font-weight: 300;
+      color: #f0f0f0;
+      letter-spacing: -0.02em;
+      line-height: 1;
+      word-break: break-all;
+      text-align: right;
+      transition: font-size 0.1s ease;
+    }
+
+    .result.small { font-size: 28px; }
+    .result.error { color: #ff6b6b; font-size: 18px; }
+
+    /* ── Button grid ── */
+    .buttons {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1px;
+      background: #111;
+      padding: 1px;
+    }
+
+    button {
+      border: none;
+      cursor: pointer;
+      font-family: 'DM Mono', monospace;
+      font-size: 18px;
+      font-weight: 400;
+      height: 72px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.1s ease, transform 0.08s ease;
+      user-select: none;
+      background: #1a1a1a;
+      color: #d0d0d0;
+    }
+
+    button:hover  { background: #222; }
+    button:active { transform: scale(0.94); background: #252525; }
+
+    button.op     { color: #e8c97a; font-size: 20px; }
+    button.action { color: #a0a0a0; font-size: 15px; letter-spacing: 0.03em; }
+
+    button.equals {
+      background: #e8c97a;
+      color: #111;
+      font-size: 22px;
+    }
+    button.equals:hover  { background: #f0d88a; }
+    button.equals:active { background: #d4b860; transform: scale(0.94); }
+
+    button.zero {
+      grid-column: span 2;
+      justify-content: flex-start;
+      padding-left: 26px;
+    }
+
+    /* ── Voice panel (below calculator) ── */
+    .voice-panel {
+      width: 320px;
+      background: #1a1a1a;
+      border-radius: 16px;
+      padding: 16px 20px;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .voice-panel h2 {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #555;
+    }
+
+    /* Mic button */
+    .mic-btn {
+      width: 100%;
+      height: 52px;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      font-family: 'Inter', sans-serif;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: #252525;
+      color: #888;
+      transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .mic-btn:hover {
+      background: #2a2a2a;
+      color: #aaa;
+    }
+
+    /* Active / listening state */
+    .mic-btn.listening {
+      background: #e8c97a18;
+      color: #e8c97a;
+      box-shadow: 0 0 0 2px #e8c97a55;
+      animation: pulse 1.4s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 2px #e8c97a55; }
+      50%       { box-shadow: 0 0 0 6px #e8c97a22; }
+    }
+
+    /* Transcript / status line */
+    .transcript {
+      font-family: 'DM Mono', monospace;
+      font-size: 12px;
+      color: #555;
+      min-height: 16px;
+      text-align: center;
+      letter-spacing: 0.03em;
+      transition: color 0.2s;
+    }
+
+    .transcript.heard { color: #e8c97a; }
+    .transcript.error { color: #ff6b6b; }
+
+    /* Mic icon SVG */
+    .mic-icon { width: 18px; height: 18px; flex-shrink: 0; }
+
+    /* ── No-support banner ── */
+    .no-support {
+      display: none;
+      width: 320px;
+      background: #2a1515;
+      border: 1px solid #ff6b6b44;
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-size: 13px;
+      color: #ff8888;
+      line-height: 1.5;
+      text-align: center;
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- ========================================================
+       HTML — MARKUP
+       ======================================================== -->
+
+  <!-- Calculator -->
+  <div class="calculator">
+
+    <div class="display">
+      <div class="expression" id="expression"></div>
+      <div class="result" id="result">0</div>
+    </div>
+
+    <div class="buttons">
+      <!-- Row 1: actions + divide -->
+      <button class="action" onclick="clearAll()">AC</button>
+      <button class="action" onclick="toggleSign()">+/−</button>
+      <button class="action" onclick="percentage()">%</button>
+      <button class="op"     onclick="setOperator('/')">÷</button>
+
+      <!-- Row 2 -->
+      <button class="num" onclick="appendDigit('7')">7</button>
+      <button class="num" onclick="appendDigit('8')">8</button>
+      <button class="num" onclick="appendDigit('9')">9</button>
+      <button class="op"  onclick="setOperator('*')">×</button>
+
+      <!-- Row 3 -->
+      <button class="num" onclick="appendDigit('4')">4</button>
+      <button class="num" onclick="appendDigit('5')">5</button>
+      <button class="num" onclick="appendDigit('6')">6</button>
+      <button class="op"  onclick="setOperator('-')">−</button>
+
+      <!-- Row 4 -->
+      <button class="num" onclick="appendDigit('1')">1</button>
+      <button class="num" onclick="appendDigit('2')">2</button>
+      <button class="num" onclick="appendDigit('3')">3</button>
+      <button class="op"  onclick="setOperator('+')">+</button>
+
+      <!-- Row 5 -->
+      <button class="num zero" onclick="appendDigit('0')">0</button>
+      <button class="num"      onclick="appendDecimal()">.</button>
+      <button class="equals"   onclick="calculate()">  =</button>
+    </div>
+
+  </div>
+
+  <!-- Voice panel -->
+  <div class="voice-panel">
+    <h2>🎙 Voice Input</h2>
+
+    <button class="mic-btn" id="micBtn" onclick="toggleListening()">
+      <!-- Mic SVG icon -->
+      <svg class="mic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="9" y="2" width="6" height="12" rx="3"/>
+        <path d="M5 10a7 7 0 0 0 14 0"/>
+        <line x1="12" y1="19" x2="12" y2="22"/>
+        <line x1="8"  y1="22" x2="16" y2="22"/>
+      </svg>
+      <span id="micLabel">Tap to speak</span>
+    </button>
+
+    <div class="transcript" id="transcript">
+      Try: "six plus five", "what is 20 divided by 4"
+    </div>
+  </div>
+
+  <!-- Shown only if browser has no Web Speech API -->
+  <div class="no-support" id="noSupport">
+    ⚠️ Your browser doesn't support voice input.<br/>
+    Please use <strong>Chrome</strong> or <strong>Edge</strong>.
+  </div>
+
+
+  <!-- ========================================================
+       JAVASCRIPT — ALL LOGIC
+       ======================================================== -->
+  <script>
+
+    /* ====================================================
+       SECTION 1 — CALCULATOR STATE & CORE LOGIC
+       ==================================================== */
+
+    let currentInput   = '0';
+    let previousInput  = '';
+    let operator       = null;
+    let justCalculated = false;
+
+    const resultEl  = document.getElementById('result');
+    const expressEl = document.getElementById('expression');
+
+    /** Update the big number on screen */
+    function updateDisplay(value) {
+      resultEl.classList.remove('small', 'error');
+      resultEl.textContent = value;
+      if (value.toString().length > 9) resultEl.classList.add('small');
+    }
+
+    /** Append a digit to current input */
+    function appendDigit(digit) {
+      if (justCalculated) {
+        currentInput   = digit;
+        justCalculated = false;
+        expressEl.textContent = '';
+      } else {
+        currentInput = currentInput === '0' ? digit : currentInput + digit;
+      }
+      updateDisplay(formatNumber(currentInput));
+    }
+
+    /** Add a decimal point */
+    function appendDecimal() {
+      if (justCalculated) { currentInput = '0'; justCalculated = false; }
+      if (!currentInput.includes('.')) currentInput += '.';
+      updateDisplay(currentInput);
+    }
+
+    /** Store the chosen operator and the left-hand number */
+    function setOperator(op) {
+      if (operator && !justCalculated) calculate(true);   // chaining: 2+3*
+      previousInput  = currentInput;
+      operator       = op;
+      justCalculated = false;
+      currentInput   = '0';
+
+      const sym = { '/': '÷', '*': '×', '-': '−', '+': '+' };
+      expressEl.textContent = `${formatNumber(previousInput)} ${sym[op]}`;
+    }
+
+    /**
+     * Run the calculation.
+     * @param {boolean} chain – true when called mid-chain (don't reset operator)
+     * @returns {number|null} the result, or null on error
+     */
+    function calculate(chain = false) {
+      if (!operator || previousInput === '') return null;
+
+      const a   = parseFloat(previousInput);
+      const b   = parseFloat(currentInput);
+      const sym = { '/': '÷', '*': '×', '-': '−', '+': '+' };
+
+      if (!chain) {
+        expressEl.textContent =
+          `${formatNumber(previousInput)} ${sym[operator]} ${formatNumber(currentInput)} =`;
+      }
+
+      let result;
+      switch (operator) {
+        case '+': result = a + b; break;
+        case '-': result = a - b; break;
+        case '*': result = a * b; break;
+        case '/':
+          if (b === 0) {
+            resultEl.classList.add('error');
+            resultEl.textContent = 'Cannot ÷ 0';
+            currentInput = '0'; operator = null; previousInput = '';
+            speak('Cannot divide by zero');
+            return null;
+          }
+          result = a / b;
+          break;
+      }
+
+      // Guard against floating-point noise
+      result       = parseFloat(result.toPrecision(12));
+      currentInput = result.toString();
+
+      if (!chain) {
+        operator       = null;
+        justCalculated = true;
+      }
+
+      updateDisplay(formatNumber(currentInput));
+      return result;
+    }
+
+    function clearAll() {
+      currentInput = '0'; previousInput = ''; operator = null; justCalculated = false;
+      expressEl.textContent = '';
+      updateDisplay('0');
+    }
+
+    function toggleSign() {
+      currentInput = (parseFloat(currentInput) * -1).toString();
+      updateDisplay(formatNumber(currentInput));
+    }
+
+    function percentage() {
+      currentInput = (parseFloat(currentInput) / 100).toString();
+      updateDisplay(formatNumber(currentInput));
+    }
+
+    /** Pretty-print a number (avoids "1e-7" clutter for normal ranges) */
+    function formatNumber(val) {
+      const num = parseFloat(val);
+      if (isNaN(num)) return val;
+      if (val.toString().endsWith('.')) return val;   // keep trailing dot while typing
+      if (Math.abs(num) >= 1e10 || (Math.abs(num) < 1e-6 && num !== 0)) {
+        return num.toExponential(4);
+      }
+      return parseFloat(num.toPrecision(9)).toString();
+    }
+
+
+    /* ====================================================
+       SECTION 2 — KEYBOARD SUPPORT
+       ==================================================== */
+
+    document.addEventListener('keydown', e => {
+      if (e.key >= '0' && e.key <= '9') { appendDigit(e.key); return; }
+      switch (e.key) {
+        case '.':       appendDecimal();    break;
+        case '+':       setOperator('+');   break;
+        case '-':       setOperator('-');   break;
+        case '*':       setOperator('*');   break;
+        case '/':       e.preventDefault(); setOperator('/'); break;
+        case 'Enter':
+        case '=':       calculate();        break;
+        case 'Escape':  clearAll();         break;
+        case 'Backspace':
+          if (currentInput.length > 1) currentInput = currentInput.slice(0, -1);
+          else currentInput = '0';
+          updateDisplay(formatNumber(currentInput));
+          break;
+      }
+    });
+
+
+    /* ====================================================
+       SECTION 3 — TEXT-TO-SPEECH (speak the result)
+       ==================================================== */
+
+    /**
+     * Speak a string aloud using the browser's TTS engine.
+     * @param {string} text
+     */
+    function speak(text) {
+      if (!window.speechSynthesis) return;
+      window.speechSynthesis.cancel();           // stop any previous utterance
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate   = 0.95;
+      utter.pitch  = 1;
+      utter.volume = 1;
+      window.speechSynthesis.speak(utter);
+    }
+
+
+    /* ====================================================
+       SECTION 4 — VOICE INPUT (Speech-to-Text)
+       ==================================================== */
+
+    const micBtn      = document.getElementById('micBtn');
+    const micLabel    = document.getElementById('micLabel');
+    const transcriptEl = document.getElementById('transcript');
+    const noSupport   = document.getElementById('noSupport');
+
+    let recognition = null;
+    let isListening = false;
+
+    // Check for Web Speech API support
+    const SpeechRecognition =
+      window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      // Hide mic panel, show warning
+      document.querySelector('.voice-panel').style.display = 'none';
+      noSupport.style.display = 'block';
+    } else {
+      setupRecognition();
+    }
+
+    /** Create and configure the recognition object */
+    function setupRecognition() {
+      recognition = new SpeechRecognition();
+      recognition.lang            = 'en-US';
+      recognition.interimResults  = false;   // only final results
+      recognition.maxAlternatives = 1;
+      recognition.continuous      = false;
+
+      recognition.onstart = () => {
+        isListening = true;
+        micBtn.classList.add('listening');
+        micLabel.textContent = 'Listening…';
+        setTranscript('Speak now…', '');
+      };
+
+      recognition.onend = () => {
+        isListening = false;
+        micBtn.classList.remove('listening');
+        micLabel.textContent = 'Tap to speak';
+      };
+
+      recognition.onerror = (e) => {
+        isListening = false;
+        micBtn.classList.remove('listening');
+        micLabel.textContent = 'Tap to speak';
+        const msgs = {
+          'not-allowed'  : 'Microphone access denied. Please allow it in your browser.',
+          'no-speech'    : 'No speech detected — please try again.',
+          'network'      : 'Network error. Check your connection.',
+        };
+        setTranscript(msgs[e.error] || `Error: ${e.error}`, 'error');
+      };
+
+      recognition.onresult = (event) => {
+        const raw = event.results[0][0].transcript.trim();
+        setTranscript(`"${raw}"`, 'heard');
+        processVoiceInput(raw);
+      };
+    }
+
+    /** Toggle microphone on/off */
+    function toggleListening() {
+      if (!recognition) return;
+      if (isListening) {
+        recognition.stop();
+      } else {
+        try {
+          recognition.start();
+        } catch (err) {
+          // Recognition may already be running
+          recognition.stop();
+          setTimeout(() => recognition.start(), 300);
+        }
+      }
+    }
+
+    /** Update the transcript / status line */
+    function setTranscript(text, type = '') {
+      transcriptEl.textContent = text;
+      transcriptEl.className   = 'transcript' + (type ? ` ${type}` : '');
+    }
+
+
+    /* ====================================================
+       SECTION 5 — NATURAL LANGUAGE PARSER
+       Converts spoken phrases into calculator operations
+       ==================================================== */
+
+    /**
+     * Word-to-number map (handles spoken numbers)
+     */
+    const WORD_NUMBERS = {
+      zero:0, one:1, two:2, three:3, four:4, five:5, six:6, seven:7,
+      eight:8, nine:9, ten:10, eleven:11, twelve:12, thirteen:13,
+      fourteen:14, fifteen:15, sixteen:16, seventeen:17, eighteen:18,
+      nineteen:19, twenty:20, thirty:30, forty:40, fifty:50, sixty:60,
+      seventy:70, eighty:80, ninety:90, hundred:100, thousand:1000,
+      million:1000000,
+    };
+
+    /**
+     * Operator word map — covers common spoken forms
+     */
+    const OP_WORDS = {
+      plus        : '+', add        : '+', added       : '+', and         : '+',
+      minus       : '-', subtract   : '-', subtracted  : '-', less        : '-',
+      times       : '*', multiplied : '*', multiply    : '*', by          : null, // "multiplied by"
+      'x'         : '*',
+      divided     : '/', divide     : '/', over        : '/',
+    };
+
+    /**
+     * Convert a phrase like "six plus five" to {a, op, b}
+     * Also handles "what is 6 + 5", "calculate 10 times 3", etc.
+     */
+    function parseExpression(text) {
+      // Normalise: lowercase, strip filler words
+      let s = text.toLowerCase()
+        .replace(/what('?s| is)?/g, '')
+        .replace(/calculate|compute|equals?|the (result|answer)/g, '')
+        .replace(/\?/g, '')
+        .trim();
+
+      // Replace word numbers with digits
+      s = replaceWordNumbers(s);
+
+      // Try to extract: number  operator  number
+      // Operator keywords (sorted longest first to avoid partial match)
+      const opPattern =
+        /(\-?\d+\.?\d*)\s*(plus|add|minus|subtract|times|multiplied\s+by|multiply|divided\s+by|divide\s+by|divide|over|x|\+|\-|\*|\/|÷|×)\s*(\-?\d+\.?\d*)/i;
+
+      const m = s.match(opPattern);
+      if (!m) return null;
+
+      const a   = parseFloat(m[1]);
+      const b   = parseFloat(m[3]);
+      const raw = m[2].replace(/\s+/g, ' ').toLowerCase();
+
+      const opMap = {
+        'plus'          : '+',
+        'add'           : '+',
+        '+'             : '+',
+        'minus'         : '-',
+        'subtract'      : '-',
+        '-'             : '-',
+        'times'         : '*',
+        'x'             : '*',
+        '*'             : '*',
+        '×'             : '*',
+        'multiply'      : '*',
+        'multiplied by' : '*',
+        'divided by'    : '/',
+        'divide by'     : '/',
+        'divide'        : '/',
+        'over'          : '/',
+        '/'             : '/',
+        '÷'             : '/',
+      };
+
+      const op = opMap[raw];
+      if (!op) return null;
+
+      return { a, op, b };
+    }
+
+    /**
+     * Replace spoken number words with digit strings in a sentence.
+     * E.g. "twenty five" → "25", "one hundred" → "100"
+     */
+    function replaceWordNumbers(s) {
+      // Split into tokens, accumulate spoken numbers
+      const tokens = s.split(/\s+/);
+      const out    = [];
+      let   acc    = null;   // accumulated number so far
+
+      for (let i = 0; i < tokens.length; i++) {
+        const t   = tokens[i];
+        const val = WORD_NUMBERS[t];
+
+        if (val !== undefined) {
+          if (acc === null) {
+            acc = val;
+          } else if (val === 100) {
+            acc = acc * 100;
+          } else if (val >= 1000) {
+            acc = (acc || 1) * val;
+          } else {
+            acc += val;
+          }
+        } else {
+          if (acc !== null) { out.push(acc.toString()); acc = null; }
+          out.push(t);
+        }
+      }
+
+      if (acc !== null) out.push(acc.toString());
+      return out.join(' ');
+    }
+
+    /**
+     * Main entry point: takes raw voice transcript and runs the calculation
+     */
+    function processVoiceInput(raw) {
+      const parsed = parseExpression(raw);
+
+      if (!parsed) {
+        setTranscript(`Couldn't parse: "${raw}"`, 'error');
+        speak("Sorry, I didn't understand that. Try saying something like six plus five.");
+        return;
+      }
+
+      const { a, op, b } = parsed;
+
+      // Push into calculator state
+      clearAll();
+      currentInput  = a.toString();
+      previousInput = a.toString();
+      operator      = op;
+      currentInput  = b.toString();
+
+      const result = calculate();
+      if (result === null) return;   // error already spoken (divide by zero)
+
+      // Build a natural spoken response
+      const opSpoken = { '+': 'plus', '-': 'minus', '*': 'times', '/': 'divided by' }[op];
+      const msg      = `${a} ${opSpoken} ${b} equals ${result}`;
+      speak(msg);
+
+      setTranscript(`${a} ${opSpoken} ${b} = ${result}`, 'heard');
+    }
+
+  </script>
+
+</body>
+</html>
